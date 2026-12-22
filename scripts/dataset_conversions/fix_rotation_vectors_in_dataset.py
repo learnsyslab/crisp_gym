@@ -1,8 +1,8 @@
 """Helper script to fix rotation vector discontinuities in an existing dataset.
 
 This script applies the same fix as in manipulator_env.py to ensure:
-1. First rotation vector element is positive at episode start
-2. No discontinuous jumps between frames (flips vectors pointing in opposite direction)
+1. First rotation vector element is positive at episode start (for rotations of more than pi / 2)
+2. No discontinuous jumps between frames (adds full turns, so the rotation stays the same)
 """
 
 import re
@@ -10,61 +10,14 @@ import re
 import numpy as np
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.envs.utils import einops
-from numpy.typing import NDArray
 from rich import print
 from rich.progress import Progress
+
+from crisp_gym.util.rotation_vector import unwrap_rotation_vector
 
 # Configuration
 SOURCE_DATASET = "LSY-lab/drawer_v1"
 LIMIT_EPISODES = None  # Set to a number to test with limited episodes, None for all
-
-
-def _point_in_opposite_direction(vector1: NDArray, vector2: NDArray) -> bool:
-    """Check if a point is in the opposite direction of a given vector.
-
-    Args:
-        vector1 (NDArray): The reference vector.
-        vector2 (NDArray): The vector to check.
-
-    Returns:
-        bool: True if the vectors point in opposite directions, False otherwise.
-    """
-    vector1_norm = np.linalg.norm(vector1)
-    vector2_norm = np.linalg.norm(vector2)
-
-    if vector1_norm == 0 or vector2_norm == 0:
-        return False
-
-    unit_vector1 = vector1 / vector1_norm
-    unit_vector2 = vector2 / vector2_norm
-
-    dot_product = np.dot(unit_vector1, unit_vector2)
-
-    return dot_product < 0
-
-
-def _flip_rotation_vector_if_needed(
-    previous_rotation_vector: NDArray | None,
-    rotation_vector: NDArray,
-) -> NDArray:
-    """Flip rotation vector if needed for proper representation.
-
-    Args:
-        previous_rotation_vector: Previous rotation vector, or None for first frame
-        rotation_vector: Current rotation vector to potentially flip
-
-    Returns:
-        Fixed rotation vector
-    """
-    if previous_rotation_vector is not None:
-        if _point_in_opposite_direction(previous_rotation_vector, rotation_vector):
-            rotation_vector = -rotation_vector
-    else:
-        # Make sure that the first element is positive for consistency
-        if rotation_vector[0] < 0:
-            rotation_vector = -rotation_vector
-
-    return rotation_vector
 
 
 # Load source dataset
@@ -176,8 +129,8 @@ with Progress() as progress:
                 # Fix cartesian rotation
                 if cartesian_rotation_indices:
                     cartesian_rot = state[cartesian_rotation_indices]
-                    fixed_cartesian_rot = _flip_rotation_vector_if_needed(
-                        previous_cartesian_rotation, cartesian_rot
+                    fixed_cartesian_rot = unwrap_rotation_vector(
+                        cartesian_rot, previous_cartesian_rotation
                     )
                     state[cartesian_rotation_indices] = fixed_cartesian_rot
                     previous_cartesian_rotation = fixed_cartesian_rot
@@ -185,9 +138,7 @@ with Progress() as progress:
                 # Fix target rotation
                 if target_rotation_indices:
                     target_rot = state[target_rotation_indices]
-                    fixed_target_rot = _flip_rotation_vector_if_needed(
-                        previous_target_rotation, target_rot
-                    )
+                    fixed_target_rot = unwrap_rotation_vector(target_rot, previous_target_rotation)
                     state[target_rotation_indices] = fixed_target_rot
                     previous_target_rotation = fixed_target_rot
 
@@ -196,16 +147,14 @@ with Progress() as progress:
                 # Fix the cartesian feature directly
                 cartesian = frame[key].clone().detach().cpu().numpy()
                 cartesian_rot = cartesian[3:6]
-                fixed_rot = _flip_rotation_vector_if_needed(
-                    previous_cartesian_rotation, cartesian_rot
-                )
+                fixed_rot = unwrap_rotation_vector(cartesian_rot, previous_cartesian_rotation)
                 cartesian[3:6] = fixed_rot
                 new_frame[key] = cartesian
             elif key == "observation.state.target":
                 # Fix the target feature directly
                 target = frame[key].clone().detach().cpu().numpy()
                 target_rot = target[3:6]
-                fixed_rot = _flip_rotation_vector_if_needed(previous_target_rotation, target_rot)
+                fixed_rot = unwrap_rotation_vector(target_rot, previous_target_rotation)
                 target[3:6] = fixed_rot
                 new_frame[key] = target
             elif key.startswith("observation.state."):
