@@ -52,6 +52,7 @@ from crisp_gym.util.gripper_mode import (
     max_action_for_gripper_mode,
     min_action_for_gripper_mode,
 )
+from crisp_gym.util.rotation_vector import unwrap_rotation_vector
 
 logger = logging.getLogger(__name__)
 
@@ -174,17 +175,9 @@ class ManipulatorBaseEnv(gym.Env):
             cartesian_pose (NDArray): Current cartesian pose [x, y, z, rot_x, rot_y, rot_z].
 
         Returns:
-            NDArray: The (potentially flipped) cartesian pose.
+            NDArray: The cartesian pose with an equivalent rotation vector close to the previous one.
         """
-        if previous_rotation_vector is not None:
-            rotation_vector = cartesian_pose[3:]
-            if np.dot(previous_rotation_vector, rotation_vector) < 0:
-                cartesian_pose[3:] = -rotation_vector
-        else:
-            # Make sure that the first element is positive for consistency
-            rotation_vector = cartesian_pose[3:]
-            if rotation_vector[0] < 0:
-                cartesian_pose[3:] = -rotation_vector
+        cartesian_pose[3:] = unwrap_rotation_vector(cartesian_pose[3:], previous_rotation_vector)
         return cartesian_pose
 
     def get_state_observation_spaces(self, cartesian_dim: int) -> dict:
