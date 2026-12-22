@@ -789,7 +789,8 @@ class ManipulatorJointEnv(ManipulatorBaseEnv):
         """Step the environment with a Joint action.
 
         Args:
-            action (np.ndarray): Joint delta action [dtheta_1, dtheta_2, ..., dtheta_n, gripper_action].
+            action (np.ndarray): Joint action [theta_1, theta_2, ..., theta_n, gripper_action]. The joint
+                                values are deltas if use_relative_actions is set and targets otherwise.
             block (bool): If True, block to maintain the control rate.
 
         Returns:
@@ -804,7 +805,10 @@ class ManipulatorJointEnv(ManipulatorBaseEnv):
         assert action.shape == self.action_space.shape, (
             f"Action shape {action.shape} does not match expected shape {self.action_space.shape}"
         )
-        target_joint = self.robot.target_joint + action[: self.num_joints]
+        if self.config.use_relative_actions:
+            target_joint = self.robot.target_joint + action[: self.num_joints]
+        else:
+            target_joint = action[: self.num_joints].copy()
 
         self.robot.set_target_joint(target_joint)
 
